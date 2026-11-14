@@ -522,6 +522,13 @@ pages) are separate, outside this repository and not part of the app.
 7. **Names written back to the address book**: from the people without a name, a new contact, or a
    handle added to an existing one, in the user's CardDAV address book (today contacts are only
    read), so that a name lives there and not only in the app.
+8. **Stickers forwarded.** A custom (animated) sticker forwarded to WhatsApp went as a `.webm`
+   file, which WhatsApp shows only as a file. To decide: (a1) forwarding to the same service sends
+   it as that service's sticker (its own id or file, not a re-upload as a document); (a2) to
+   another service, converted to what that one takes (WhatsApp: a sticker in WebP, animated where
+   it moves), or else sent as a picture; (b) whether stickers are kept in the archive as stickers,
+   the file in a form any service takes, to be sent again; (c) a format the target does not take
+   (WebM, TGS/Lottie) becomes PNG (or animated WebP/GIF) instead of a bare file.
 ## License
 
 Everysaid is free software under the GNU Affero General Public License, version 3 (`LICENSE`).
