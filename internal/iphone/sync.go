@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	archivedb "everysaid/internal/archive"
 	"everysaid/internal/config"
 	"everysaid/internal/db"
 	"everysaid/internal/importers"
@@ -74,6 +75,9 @@ type SyncOptions struct {
 	// \r of a progress bar kept (a phones.Terminal for the app). Either may be nil.
 	Say phones.Say
 	Raw io.Writer
+	// Stop: the user stopping the run (the backup tool interrupted, the copying ended between two
+	// files, ErrStopped).
+	Stop phones.Stopping
 }
 
 type syncRun struct {
@@ -182,6 +186,9 @@ func (r *syncRun) run(opened *Backup) error {
 		}
 	}
 	defer b.Close()
+	if r.Stop.Stopped() {
+		return archivedb.ErrStopped
+	}
 	return r.extract(b)
 }
 
@@ -255,6 +262,9 @@ func (r *syncRun) extract(b *Backup) (err error) {
 		}
 		added, skipped := 0, 0
 		for _, rel := range paths {
+			if r.Stop.Stopped() {
+				return archivedb.ErrStopped
+			}
 			out := strings.TrimPrefix(rel, m.strip)
 			dest := filepath.Join(append([]string{folder}, strings.Split(out, "/")...)...)
 			if !inside(folder, dest) { // a path of the manifest that would lead out of the folder

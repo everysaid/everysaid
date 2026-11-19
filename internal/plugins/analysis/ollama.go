@@ -479,7 +479,7 @@ var ask = func(c *plugins.Context, model, text string, schema map[string]any) (m
 		"model": model, "stream": false, "format": schema, "think": false,
 		"options":  map[string]any{"temperature": 0, "num_ctx": 8192, "num_predict": 400},
 		"messages": []map[string]any{{"role": "user", "content": text}}})
-	ctx, cancel := context.WithTimeout(context.Background(), 600*time.Second)
+	ctx, cancel := context.WithTimeout(c.Ctx(), 600*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(c.Str("url"), "/")+"/api/chat", bytes.NewReader(body))
 	if err != nil {

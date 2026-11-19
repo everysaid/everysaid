@@ -439,6 +439,7 @@ export interface PluginInstance {
   known: boolean;
   name: string;
   running: string | null;
+  stopping: "gently" | "now" | null;   // the user asked the run to stop
   ready: boolean;
   ready_text: string;
   live_capable: boolean;

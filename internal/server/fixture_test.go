@@ -413,7 +413,11 @@ func (testLive) Live(ctx context.Context, c *plugins.Context) error {
 
 func (testLive) RunImport(c *plugins.Context) error {
 	c.Logf("importing")
-	<-importGoOn
+	select {
+	case <-importGoOn:
+	case <-c.Ctx().Done(): // stopped by the user
+		return c.Ctx().Err()
+	}
 	return nil
 }
 

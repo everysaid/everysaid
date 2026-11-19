@@ -6,7 +6,7 @@ import type { PluginQuestion } from "./api";
 export type LiveEvent =
   | { type: "hello" | "ping" | "changed" | "reconnected" }
   | { type: "new"; chats: Record<string, number>; calls: number; notify?: LiveNotification[] }
-  | { type: "plugin"; instance: number; running?: string | null; live?: boolean }
+  | { type: "plugin"; instance: number; running?: string | null; stopping?: "gently" | "now"; live?: boolean }
   | { type: "plugin_log"; instance: number; line: string }
   | { type: "plugin_progress"; instance: number; line: string }     // a line drawn again (a progress bar)
   | { type: "plugin_qr"; instance: number; code: string }           // a code to link a device (WhatsApp, Signal): shown as a QR

@@ -227,7 +227,7 @@ func (p Plugin) pendingLogin(ctx context.Context, c *plugins.Context) error {
 }
 
 func (p Plugin) RunImport(c *plugins.Context) error {
-	ctx := context.Background()
+	ctx := c.Ctx()
 	if err := p.pendingLogin(ctx, c); err != nil {
 		return err
 	}

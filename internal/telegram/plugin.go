@@ -85,7 +85,7 @@ func (Plugin) Check(c *plugins.Context) (bool, string) {
 // Action: "login" logs in from the interface (login.go).
 func (Plugin) Action(c *plugins.Context, name string) error {
 	if name == "login" {
-		return login(context.Background(), c)
+		return login(c.Ctx(), c)
 	}
 	return pluginErr("unknown action")
 }
@@ -121,7 +121,7 @@ func idSet(v any) map[int64]bool {
 }
 
 func (Plugin) RunImport(c *plugins.Context) error {
-	ctx := context.Background()
+	ctx := c.Ctx()
 	if err := runSync(ctx, c, SyncOptions{}); err != nil {
 		return err
 	}

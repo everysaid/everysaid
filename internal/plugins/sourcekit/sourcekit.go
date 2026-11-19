@@ -79,6 +79,7 @@ func RunImporters(c *plugins.Context, steps []Step) (msgs, calls [2]int64, err e
 		defer a.Close()
 		defer archive.Recover(&err)
 		a.OnBreathe(l.Unlock, l.Lock) // a live source waiting writes in between
+		a.Stop, _ = c.Stopping()      // the user stopping the run: it ends at the next Breathe
 		lang := importers.Lang
 		importers.Lang = c.Lang // the importers' lines in the user's language, not the system's
 		defer func() { importers.Lang = lang }()
@@ -126,6 +127,12 @@ func RunImporters(c *plugins.Context, steps []Step) (msgs, calls [2]int64, err e
 // Say is a run's lines into the instance's log (the phones' extraction says them through it).
 func Say(c *plugins.Context) phones.Say {
 	return func(text string, params map[string]any) { c.Log(text, params) }
+}
+
+// Stopping is how the user stops the run, for the phones' tools.
+func Stopping(c *plugins.Context) phones.Stopping {
+	gently, now := c.Stopping()
+	return phones.Stopping{Gently: gently, Now: now}
 }
 
 // Terminal reads a tool's output into the instance's log as a terminal shows it: its lines, and a

@@ -174,6 +174,7 @@ func (IphoneBackup) RunImport(c *plugins.Context) error {
 		Password:   []byte(password),
 		Say:        sourcekit.Say(c),
 		Raw:        raw,
+		Stop:       sourcekit.Stopping(c),
 	})
 	raw.Close()
 	if err != nil {

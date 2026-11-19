@@ -5,6 +5,7 @@ import (
 	"os"
 	"strings"
 
+	archivedb "everysaid/internal/archive"
 	"everysaid/internal/phones"
 )
 
@@ -31,6 +32,8 @@ func (r *syncRun) backup() error {
 	if err != nil {
 		return err
 	}
+	watched := r.Stop.Watch(proc.Process) // Ctrl-C: idevicebackup2 ends the backup by its own handling
+	defer watched()
 	var said []byte
 	buf := make([]byte, 4096)
 	for {
@@ -48,6 +51,9 @@ func (r *syncRun) backup() error {
 	}
 	out.Close()
 	if proc.Wait() != nil {
+		if r.Stop.Stopped() {
+			return archivedb.ErrStopped
+		}
 		// said in the user's words by the app, so each one whole
 		text := string(said)
 		switch {

@@ -822,6 +822,18 @@ func (s *Server) pluginRoutes() {
 		return M{"ok": true}, nil
 	})
 
+	h("POST /api/plugins/{iid}/stop", bodyOptional, func(q *req) (any, error) {
+		iid, err := q.pathInt("iid")
+		if err != nil {
+			return nil, err
+		}
+		now, _ := q.get("now").(bool)
+		if err := s.Host.Stop(iid, now); err != nil {
+			return nil, err
+		}
+		return M{"ok": true}, nil
+	})
+
 	h("GET /api/plugins/{iid}/chats", bodyNone, func(q *req) (any, error) {
 		iid, err := q.pathInt("iid")
 		if err != nil {

@@ -2,7 +2,7 @@ import { Fragment, useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "@tanstack/react-router";
-import { BookUser, ChevronDown, Film, Images, ListChecks, Monitor, Pause, Play, Plus, Radio, Settings2, Smartphone, Sparkles, Trash2 } from "lucide-react";
+import { BookUser, ChevronDown, Film, Images, ListChecks, Monitor, Pause, Play, Plus, Radio, Settings2, Smartphone, Sparkles, Square, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { api, ApiError, type PluginChat, type PluginInstance, type PluginManifest, type PluginQuestion, type SettingField } from "@/lib/api";
 import { bytes, dateOnly, isoDay, number, relative } from "@/lib/format";
@@ -82,6 +82,7 @@ function InstanceCard({ i, manifest }: { i: PluginInstance; manifest?: PluginMan
     if (e.type === "plugin_progress" && e.instance === i.id) setDrawing(e.line);
     if (e.type === "plugin_qr" && e.instance === i.id) setLinkCode(e.code || null);
     if (e.type === "plugin" && e.instance === i.id && !e.running) setLinkCode(null);     // the link ended: linked, or given up
+    if (e.type === "plugin" && e.instance === i.id && "running" in e) setStopping(e.running ? e.stopping ?? null : null);   // not the live connection's
     if (e.type === "plugin_ask" && e.instance === i.id) setQuestion(e.question ?? null);  // asked, or asked no more
   }), [i.id]);
   const [question, setQuestion] = useState<PluginQuestion | null>(i.asking ?? null);
@@ -94,6 +95,8 @@ function InstanceCard({ i, manifest }: { i: PluginInstance; manifest?: PluginMan
     QRCode.toDataURL(linkCode, { margin: 1, width: 240 }).then((u) => !gone && setQr(u));
     return () => { gone = true; };
   }, [linkCode]);
+  const [stopping, setStopping] = useState(i.stopping);   // the user asked the run to stop: gently, or now
+  useEffect(() => setStopping(i.stopping), [i.stopping]);
   const refresh = () => qc.invalidateQueries({ queryKey: ["plugins"] });
   const run = useMutation({
     mutationFn: (b: { action?: string; given?: Record<string, string> }) => api.post(`/api/plugins/${i.id}/run`, b),
@@ -103,6 +106,10 @@ function InstanceCard({ i, manifest }: { i: PluginInstance; manifest?: PluginMan
   });
   const [asking, setAsking] = useState<string | undefined | null>(null);   // the action a run asks for, while it asks
   const start = (action?: string) => (i.asks.length ? setAsking(action) : run.mutate({ action }));
+  const stop = useMutation({
+    mutationFn: (now: boolean) => api.post(`/api/plugins/${i.id}/stop`, { now }),
+    onError: (e: Error) => toast.error(e.message),
+  });
   const live = useMutation({ mutationFn: (on: boolean) => api.post(`/api/plugins/${i.id}/live`, { on }), onSuccess: refresh, onError: (e: Error) => toast.error(e.message) });
   const patch = useMutation({ mutationFn: (b: Record<string, unknown>) => api.patch(`/api/plugins/${i.id}`, b), onSuccess: refresh });
   const remove = useMutation({ mutationFn: () => api.del(`/api/plugins/${i.id}`), onSuccess: refresh });
@@ -128,6 +135,7 @@ function InstanceCard({ i, manifest }: { i: PluginInstance; manifest?: PluginMan
               {t("sources.lastRun")}: {i.running ? t("sources.now") : i.last_run ? relative(i.last_run) : t("sources.never")}
               {i.running ? <span className="text-accent"> · {t("sources.running")}</span> : i.last_run && i.last_status && (i.last_status === "ok"
                 ? <span className="text-ok"> · {t("sources.succeeded")}</span>
+                : i.last_status === "stopped" ? <span className="text-muted"> · {t("sources.stopped")}</span>
                 : <span className="text-danger"> · {t("sources.failed")}: {i.last_status}</span>)}
             </span>
             {manifest?.services.map((s) => <span key={s} style={{ color: service(s).color }}>● {service(s).name}</span>)}
@@ -150,9 +158,19 @@ function InstanceCard({ i, manifest }: { i: PluginInstance; manifest?: PluginMan
       <div className="flex flex-wrap items-center gap-2 border-t border-line bg-panel-2/50 px-4 py-2.5">
         {i.kind !== "library" && manifest?.modes.includes("import") && (
           <Button size="sm" variant="primary" onClick={() => start(undefined)} loading={!!i.running || run.isPending} disabled={!i.enabled}>
-            {!i.running && <Play className="size-3.5" />}{i.running ? t("sources.running") : t("sources.run")}
+            {!i.running && <Play className="size-3.5" />}{i.running ? (stopping ? t("sources.stopping") : t("sources.running")) : t("sources.run")}
           </Button>
         )}
+        {/* a run going on: stopped gently first (at its next safe point), then, if it still goes on, at once */}
+        {i.running && (stopping
+          ? stopping === "gently" && (
+            <Button size="sm" variant="danger" onClick={() => confirm(t("sources.stopNowConfirm")) && stop.mutate(true)} disabled={stop.isPending} data-stop-now>
+              <Square className="size-3.5" />{t("sources.stopNow")}
+            </Button>)
+          : (
+            <Button size="sm" variant="outline" onClick={() => stop.mutate(false)} disabled={stop.isPending} data-stop>
+              <Square className="size-3.5" />{t("sources.stop")}
+            </Button>))}
         {i.kind === "analysis" && (
           <Button size="sm" variant={i.live ? "outline" : "primary"} onClick={() => live.mutate(!i.live)} disabled={!i.enabled || !i.ready} data-analysis-toggle>
             {i.live ? <Pause className="size-3.5" /> : <Play className="size-3.5" />}{i.live ? t("sources.analysisPause") : t("sources.analysisStart")}

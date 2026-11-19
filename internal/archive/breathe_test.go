@@ -1,6 +1,8 @@
 package archive_test
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"testing"
@@ -94,5 +96,39 @@ func TestNoBreathWhileReading(t *testing.T) {
 	a.AddMessage(src, "after", archive.Message{Service: "sms", ConversationID: conv, TS: 10, Outgoing: true, Kind: "text"})
 	if breaths != 1 {
 		t.Fatalf("after reading: %d breaths", breaths)
+	}
+}
+
+// An import the user stops ends at its next breath, with ErrStopped: the messages written whole
+// before it are kept, none after.
+func TestAStoppedImportEndsAtItsNextBreath(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "a.db")
+	a, err := archive.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	stop, cancel := context.WithCancel(context.Background())
+	a.Stop = stop
+	src := a.Source("test", "/x", "", "")
+	conv := a.Conversation("sms", []archive.Handle{archive.H("phone", "+15550001111")}, "", "")
+	sender := a.Address(archive.H("phone", "+15550001111"))
+	err = func() (err error) {
+		defer archive.Recover(&err)
+		for i := range 10 {
+			if i == 4 {
+				cancel()
+			}
+			a.AddMessage(src, fmt.Sprint(i), archive.Message{Service: "sms", ConversationID: conv, TS: int64(i), SenderID: sender,
+				Kind: "text", Text: fmt.Sprint(i)})
+		}
+		a.Commit()
+		return nil
+	}()
+	if !errors.Is(err, archive.ErrStopped) {
+		t.Fatalf("err %v", err)
+	}
+	if n := db.Int(a.DB, "SELECT count(*) FROM message"); n != 4 {
+		t.Fatalf("%d messages kept, not 4", n)
 	}
 }

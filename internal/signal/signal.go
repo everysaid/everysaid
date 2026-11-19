@@ -555,7 +555,7 @@ func (p Plugin) RunImport(c *plugins.Context) error {
 	if removed(c) {
 		return errs.Plugin(removedText, 0)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	ctx, cancel := context.WithTimeout(c.Ctx(), 10*time.Minute)
 	defer cancel()
 	n, done, err := clientFor(ctx, c)
 	if err != nil {
@@ -674,7 +674,7 @@ func (p Plugin) Live(ctx context.Context, c *plugins.Context) error {
 // Action: "link" links this computer to the account (a code for the phone to scan; through the
 // live connection where it runs); "sync" asks the phone for its contacts again.
 func (p Plugin) Action(c *plugins.Context, name string) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	ctx, cancel := context.WithTimeout(c.Ctx(), 10*time.Minute)
 	defer cancel()
 	if name == "unlink" {
 		return unlink(ctx, c)

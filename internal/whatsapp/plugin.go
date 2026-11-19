@@ -327,7 +327,7 @@ func (p Plugin) Action(c *plugins.Context, name string) error {
 		if b == nil {
 			return errs.Plugin("Turn the live connection on first: linking goes through it", 0)
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		ctx, cancel := context.WithTimeout(c.Ctx(), 5*time.Minute)
 		defer cancel()
 		switch err := b.Pair(ctx); err {
 		case nil:

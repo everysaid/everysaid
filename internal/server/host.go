@@ -55,6 +55,7 @@ type Host struct {
 	queue     []M
 	wake      chan struct{}
 	running   map[int64]string // instance id -> "import"
+	stops     map[int64]*stopper
 	live      map[int64]context.CancelFunc
 	lines     map[int64][]string // the instance's last log lines, for its panel
 	bars      map[int64]string
@@ -70,7 +71,7 @@ type Host struct {
 // NewHost makes the host of an archive; nothing runs until Start.
 func NewHost(store *core.Store, push *Push, log *slog.Logger) *Host {
 	return &Host{store: store, push: push, log: log, listeners: map[chan M]struct{}{}, wake: make(chan struct{}, 1),
-		running: map[int64]string{}, live: map[int64]context.CancelFunc{}, lines: map[int64][]string{},
+		running: map[int64]string{}, stops: map[int64]*stopper{}, live: map[int64]context.CancelFunc{}, lines: map[int64][]string{},
 		bars: map[int64]string{}, marking: map[[2]int64]bool{}, outboxWake: make(chan struct{}, 1)}
 }
 
@@ -308,6 +309,10 @@ func (h *Host) Status(iid int64, lang string) (M, error) {
 	if r := h.running[iid]; r != "" {
 		running = r
 	}
+	var stopping any
+	if s := h.stops[iid]; s != nil && s.asked != "" {
+		stopping = s.asked
+	}
 	_, live := h.live[iid]
 	lines := h.lines[iid]
 	if len(lines) > 30 {
@@ -335,6 +340,7 @@ func (h *Host) Status(iid int64, lang string) (M, error) {
 		}
 	}
 	out["running"] = running
+	out["stopping"] = stopping
 	out["ready"] = ready
 	out["ready_text"] = i18n.Tr(readyText, lang)
 	out["live_capable"] = p != nil && p.Info().HasMode("live")
@@ -375,6 +381,10 @@ func (h *Host) Run(iid int64, action string, given map[string]any) error {
 		return errs.New("host.running", 409, nil)
 	}
 	h.running[iid] = "import"
+	now, stopNow := context.WithCancel(context.Background())
+	gently, stopGently := context.WithCancel(now) // stopped at once is stopped gently too
+	ctx.SetStopping(gently, now)
+	h.stops[iid] = &stopper{ctx: ctx, gently: stopGently, now: stopNow}
 	h.lines[iid] = nil // the panel shows this run (the earlier ones are in their files)
 	h.bars[iid] = ""
 	h.mu.Unlock()
@@ -409,6 +419,39 @@ func (h *Host) Run(iid int64, action string, given map[string]any) error {
 	return nil
 }
 
+// stopper is how a run going on is stopped (Stop).
+type stopper struct {
+	ctx         *plugins.Context
+	gently, now context.CancelFunc
+	asked       string // "gently" or "now", once asked
+}
+
+// Stop asks the run going on to stop: gently (it ends at its next safe point, its tools
+// interrupted as by Ctrl-C), or now (its tools killed as well).
+func (h *Host) Stop(iid int64, now bool) error {
+	h.mu.Lock()
+	s := h.stops[iid]
+	if s == nil {
+		h.mu.Unlock()
+		return errs.New("host.not_running", 409, nil)
+	}
+	s.asked = "gently"
+	if now {
+		s.asked = "now"
+	}
+	asked := s.asked
+	h.mu.Unlock()
+	if now {
+		s.ctx.Log("Stopping now...", nil)
+		s.now()
+	} else {
+		s.ctx.Log("Stopping...", nil)
+		s.gently()
+	}
+	h.Emit(M{"type": "plugin", "instance": iid, "running": "import", "stopping": asked})
+	return nil
+}
+
 // fileWord is a word as a part of a file name on any system ("person:12" is "person-12").
 func fileWord(s string) string {
 	return strings.Map(func(r rune) rune {
@@ -424,6 +467,10 @@ func (h *Host) work(ctx *plugins.Context, p plugins.Plugin, iid int64, action st
 	defer func() {
 		h.mu.Lock()
 		delete(h.running, iid)
+		if s := h.stops[iid]; s != nil {
+			s.now() // its context's resources
+			delete(h.stops, iid)
+		}
 		h.mu.Unlock()
 		h.Emit(M{"type": "plugin", "instance": iid, "running": nil})
 		h.Emit(M{"type": "changed"})
@@ -459,6 +506,11 @@ func (h *Host) work(ctx *plugins.Context, p plugins.Plugin, iid int64, action st
 			return errors.New("nothing to run")
 		}
 	}()
+	if gently, _ := ctx.Stopping(); gently.Err() != nil { // whatever the work said as it ended
+		ctx.Log("Stopped.", nil)
+		h.setStatus(iid, "stopped")
+		return
+	}
 	if err != nil {
 		ctx.Log("error: {e}", M{"e": err.Error()})
 		h.setStatus(iid, err.Error()) // the reason ("ok" when it worked): the interface says the rest

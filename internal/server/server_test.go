@@ -1170,6 +1170,19 @@ func TestLiveConnectionsAndRuns(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	must(t, st["running"] == nil && st["last_status"] == "ok", "done: %v", st)
+	// stopped by the user: said so, not as a failure
+	r = c.post(fmt.Sprintf("/api/plugins/%d/stop", iid), M{})
+	must(t, r.status == 409 && r.code() == "host.not_running", "nothing to stop: %d %s", r.status, r.body)
+	must(t, c.post(fmt.Sprintf("/api/plugins/%d/run", iid), nil).status == 200, "run again")
+	must(t, c.post(fmt.Sprintf("/api/plugins/%d/stop", iid), M{"now": false}).status == 200, "stop")
+	for range 100 {
+		if st = c.getJSON(fmt.Sprintf("/api/plugins/%d", iid)); st["running"] == nil {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	must(t, st["running"] == nil && st["stopping"] == nil && st["last_status"] == "stopped", "stopped: %v", st)
+	must(t, strings.Contains(fmt.Sprint(st["log"]), "Stopped."), "said in its log: %v", st["log"])
 	must(t, c.do("DELETE", fmt.Sprintf("/api/plugins/%d", iid), nil, H).status == 200, "removed")
 	must(t, c.get(fmt.Sprintf("/api/plugins/%d", iid)).status == 404, "gone")
 }

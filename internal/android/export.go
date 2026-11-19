@@ -27,6 +27,7 @@ import (
 	"strings"
 	"time"
 
+	"everysaid/internal/archive"
 	"everysaid/internal/config"
 	"everysaid/internal/db"
 	"everysaid/internal/phones"
@@ -54,6 +55,8 @@ type ExportOptions struct {
 	// Archive is the archive whose MMS parts are not fetched again (default: <data>/archive.db);
 	// the app gives the one it serves, which may be another.
 	Archive string
+	// Stop: the user stopping the run (adb interrupted, no more asked of it: ErrStopped).
+	Stop phones.Stopping
 }
 
 type exporter struct {
@@ -67,10 +70,22 @@ func (e *exporter) adb(args ...string) ([]byte, error) {
 	if e.Serial != "" {
 		cmd = append(cmd, "-s", e.Serial)
 	}
-	var stderr bytes.Buffer
+	if e.Stop.Stopped() {
+		return nil, archive.ErrStopped
+	}
+	var stderr, stdout bytes.Buffer
 	c := exec.Command(e.adbPath, append(cmd, args...)...)
-	c.Stderr = &stderr
-	out, err := c.Output()
+	c.Stdout, c.Stderr = &stdout, &stderr
+	err := c.Start()
+	if err == nil {
+		watched := e.Stop.Watch(c.Process)
+		err = c.Wait()
+		watched()
+	}
+	out := stdout.Bytes()
+	if err != nil && e.Stop.Stopped() {
+		return nil, archive.ErrStopped
+	}
 	if err != nil {
 		var exit *exec.ExitError
 		if !errors.As(err, &exit) {

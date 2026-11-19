@@ -32,6 +32,7 @@ import (
 	"database/sql"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -104,6 +105,9 @@ var Labels = []Label{
 
 // Error is a failed statement, carried by a panic out of the importers' work.
 type Error = db.Error
+
+// ErrStopped is an import the user stopped (Archive.Stop).
+var ErrStopped = errors.New("stopped")
 
 // Recover turns an archive panic back into an error: `defer archive.Recover(&err)`.
 func Recover(err *error) {
@@ -194,7 +198,10 @@ type Archive struct {
 	txStart   time.Time // when the open transaction began
 	reading   int       // questions whose rows are still being read, on the connection
 	let, take func()    // what Breathe lets go and takes again (OnBreathe)
-	sources   []int64   // the sources this import brought (Imported), in order
+	// Stop, once done, ends the import at its next Breathe: what it wrote whole so far committed,
+	// then a panic with ErrStopped (turned back into that error as any other).
+	Stop    context.Context
+	sources []int64 // the sources this import brought (Imported), in order
 
 	Service, AddressKind, MessageKind *Names
 	keyScoped                         map[int64]bool
@@ -355,6 +362,10 @@ func (a *Archive) Away(fn func()) {
 // its snapshot, and the next write after another's commit would fail (SQLITE_BUSY_SNAPSHOT). The
 // rows cached may be gone afterwards (another's spam removed), so the caches are emptied.
 func (a *Archive) Breathe() {
+	if a.Stop != nil && a.Stop.Err() != nil && a.reading == 0 {
+		a.Commit()
+		panic(ErrStopped)
+	}
 	if !a.inTx || a.reading > 0 || time.Since(a.txStart) < BreatheAfter {
 		return
 	}

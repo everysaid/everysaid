@@ -582,6 +582,28 @@ type Context struct {
 	Given map[string]string // what the user typed in for this run (Asks): never stored
 
 	logPath string // the log file of the run going on, if any
+
+	stop, kill context.Context // the run's, when the user stops it (SetStopping)
+}
+
+// SetStopping gives the run the user can stop: gently, done when asked to stop (the work ends at
+// its next safe point, a tool is interrupted as by Ctrl-C), and now, done when asked to end at
+// once (a tool is killed).
+func (c *Context) SetStopping(gently, now context.Context) { c.stop, c.kill = gently, now }
+
+// Ctx is the run's gentle stop as a context, for its calls (the network's): the background where
+// the run cannot be stopped.
+func (c *Context) Ctx() context.Context {
+	gently, _ := c.Stopping()
+	return gently
+}
+
+// Stopping is the run's two (SetStopping); never done where the run cannot be stopped.
+func (c *Context) Stopping() (gently, now context.Context) {
+	if c.stop == nil {
+		return context.Background(), context.Background()
+	}
+	return c.stop, c.kill
 }
 
 // LogLine is a line of the instance's log, with its time (Unix seconds).

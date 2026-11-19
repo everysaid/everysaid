@@ -254,7 +254,7 @@ var davClient = &http.Client{CheckRedirect: func(*http.Request, []*http.Request)
 
 // report asks the address book a REPORT: only a 207 Multi-Status answer is one.
 func report(c *plugins.Context, body, depth string) (*multistatus, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	ctx, cancel := context.WithTimeout(c.Ctx(), 120*time.Second)
 	defer cancel()
 	url := c.Str("url")
 	req, err := http.NewRequestWithContext(ctx, "REPORT", url, strings.NewReader(body))
