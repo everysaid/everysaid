@@ -22,6 +22,7 @@ import (
 	"everysaid/internal/archive"
 	"everysaid/internal/config"
 	"everysaid/internal/core"
+	"everysaid/internal/errs"
 	"everysaid/internal/plugins"
 )
 
@@ -52,6 +53,7 @@ type fixture struct {
 	store              *core.Store
 	maria, nikos       int64 // people
 	picture, groupNote int64 // messages
+	note               int64 // one the user sent to themselves
 	sha                string
 }
 
@@ -83,10 +85,12 @@ func build(t *testing.T) fixture {
 			Site: "Example", Title: "Hello page", Description: "Says hello", Image: []byte("not a picture")}}})
 	a.AddMessage(src, "6", archive.Message{Service: "whatsapp", ConversationID: group, TS: t0 + 86_400_000, SenderID: na,
 		Kind: "image", Key: "G6"}) // a picture never downloaded: no file in the archive
-	// the user's notes to themselves, on WhatsApp (nothing in them yet)
+	// the user's notes to themselves, on WhatsApp: one note
 	me := archive.H("phone", "+306900000000")
 	a.Account(me, "whatsapp", "")
-	a.Conversation("whatsapp", []archive.Handle{me}, "306900000000@s.whatsapp.net", "")
+	notes := a.Conversation("whatsapp", []archive.Handle{me}, "306900000000@s.whatsapp.net", "")
+	f.note = a.AddMessage(src, "7", archive.Message{Service: "whatsapp", ConversationID: notes, TS: t0 + 6*minute, Outgoing: true,
+		Kind: "text", Text: "milk", Key: "N7"})
 	a.AddCall(src, "c1", archive.Call{Service: "phone", AddressID: ma, TS: t0 + 5*minute, Answered: true, Duration: 65})
 	// the picture's file, in the media store
 	f.sha = strings.Repeat("ab", 32)
@@ -180,7 +184,8 @@ func TestTools(t *testing.T) {
 	}
 	for _, n := range []string{"search_messages", "read_chat", "get_person", "day_timeline", "list_chats", "message_context",
 		"find_people", "list_calls", "statistics", "find_media", "send_media_to_library", "set_person_note", "rename_person",
-		"get_chat", "get_direct_chat", "last_interaction", "list_messages", "download_media", "send_note"} {
+		"get_chat", "get_direct_chat", "last_interaction", "list_messages", "download_media", "send_note",
+		"edit_note", "delete_note"} {
 		if !names[n] {
 			t.Errorf("no tool %s", n)
 		}
@@ -226,7 +231,7 @@ func TestTools(t *testing.T) {
 		t.Fatalf("calls: %v", calls)
 	}
 	day := obj(call(t, cs, "day_timeline", map[string]any{"date": "2025-05-03"}))
-	if n := len(list(day["items"])); n != 6 { // five messages and a call
+	if n := len(list(day["items"])); n != 7 { // six messages (one a note) and a call
 		t.Fatalf("day: %d items", n)
 	}
 	if s := obj(call(t, cs, "statistics", nil)); s["first"] == nil {
@@ -272,7 +277,7 @@ func TestChanges(t *testing.T) {
 	tools, _ := cs.ListTools(context.Background(), nil)
 	for _, tl := range tools.Tools {
 		writes := tl.Name == "set_person_note" || tl.Name == "rename_person" || tl.Name == "send_media_to_library" ||
-			tl.Name == "send_note"
+			tl.Name == "send_note" || tl.Name == "edit_note" || tl.Name == "delete_note"
 		if tl.Annotations.ReadOnlyHint == writes {
 			t.Errorf("%s: read only %v", tl.Name, tl.Annotations.ReadOnlyHint)
 		}
@@ -316,7 +321,7 @@ func TestContactTools(t *testing.T) {
 		t.Fatalf("sender: %v", r)
 	}
 	r = obj(call(t, cs, "list_messages", map[string]any{"sender": "me"}))
-	if r["total"].(float64) != 1 {
+	if r["total"].(float64) != 2 { // the SMS and the note
 		t.Fatalf("me: %v", r)
 	}
 	r = obj(call(t, cs, "list_messages", map[string]any{"chat": groupID, "query": "γεια", "oldest_first": true}))
@@ -380,7 +385,15 @@ type fakeSender struct{ sent *[]string }
 
 func (f fakeSender) Send(ctx context.Context, chatID, service, text string) (core.M, error) {
 	*f.sent = append(*f.sent, chatID+" "+service+" "+text)
-	return core.M{"service": service}, nil
+	return core.M{"service": service, "messages": []core.M{{"id": int64(42)}}}, nil
+}
+
+func (f fakeSender) Change(ctx context.Context, messageID int64, kind, text string) (core.M, error) {
+	if text == "late" {
+		return nil, errs.New("message.too_late", 409, nil)
+	}
+	*f.sent = append(*f.sent, fmt.Sprint(kind, " ", messageID, " ", text))
+	return core.M{}, nil
 }
 
 // Notes only: WhatsApp, no other service, and only inside the server.
@@ -395,7 +408,8 @@ func TestSendNote(t *testing.T) {
 	}
 	var sent []string
 	cs := connect(t, Env{Store: f.store, Sender: fakeSender{&sent}})
-	if r := obj(call(t, cs, "send_note", map[string]any{"text": "call the bank"})); r["ok"] != true || r["service"] != "whatsapp" {
+	if r := obj(call(t, cs, "send_note", map[string]any{"text": "call the bank"})); r["ok"] != true || r["service"] != "whatsapp" ||
+		r["message_id"] != float64(42) {
 		t.Fatalf("whatsapp: %v", r)
 	}
 	for _, in := range []map[string]any{{"text": "x", "service": "viber"}, {"text": "x", "service": "sms"}, {"text": "  "}} {
@@ -411,6 +425,40 @@ func TestSendNote(t *testing.T) {
 		if tl.Name == "send_note" && tl.Annotations.IdempotentHint {
 			t.Fatal("send_note said idempotent")
 		}
+		if tl.Name == "delete_note" && !*tl.Annotations.DestructiveHint {
+			t.Fatal("delete_note said not destructive")
+		}
+	}
+}
+
+// A note is edited or deleted, only a note, only inside the server; the service's refusal is said.
+func TestChangeNote(t *testing.T) {
+	f := build(t)
+	if r := obj(call(t, connect(t, Env{Store: f.store}), "edit_note", map[string]any{"message_id": f.note, "text": "x"})); r["error"] == nil {
+		t.Fatalf("edited without a server: %v", r)
+	}
+	var sent []string
+	cs := connect(t, Env{Store: f.store, Sender: fakeSender{&sent}})
+	if r := obj(call(t, cs, "edit_note", map[string]any{"message_id": f.note, "text": " milk and bread "})); r["ok"] != true {
+		t.Fatalf("edit: %v", r)
+	}
+	if r := obj(call(t, cs, "delete_note", map[string]any{"message_id": f.note})); r["ok"] != true {
+		t.Fatalf("delete: %v", r)
+	}
+	for _, in := range []map[string]any{{"message_id": f.groupNote, "text": "x"}, {"message_id": 999999, "text": "x"},
+		{"message_id": f.note, "text": "  "}} {
+		if r := obj(call(t, cs, "edit_note", in)); r["error"] == nil {
+			t.Fatalf("edited %v: %v", in, r)
+		}
+	}
+	if r := obj(call(t, cs, "delete_note", map[string]any{"message_id": f.groupNote})); r["error"] == nil {
+		t.Fatalf("deleted a group's message: %v", r)
+	}
+	if e, _ := obj(call(t, cs, "edit_note", map[string]any{"message_id": f.note, "text": "late"}))["error"].(string); !strings.Contains(e, "too late") {
+		t.Fatalf("too late: %q", e)
+	}
+	if want := fmt.Sprintf("edit %d milk and bread|delete %d ", f.note, f.note); strings.Join(sent, "|") != want {
+		t.Fatalf("changed %q", sent)
 	}
 }
 

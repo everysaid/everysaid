@@ -52,7 +52,7 @@ var (
 	objectOut = &jsonschema.Schema{Type: "object"}
 	listOut   = &jsonschema.Schema{Type: "object", Required: []string{"result"},
 		Properties: map[string]*jsonschema.Schema{"result": {Type: "array"}}}
-	no = false
+	no, yes = false, true
 )
 
 // withContent is a tool's answer with more content than its JSON (a file itself).
@@ -69,6 +69,9 @@ func tool[In any](srv *sdk.Server, name, desc string, in *jsonschema.Schema, lis
 	ann := &sdk.ToolAnnotations{ReadOnlyHint: !writes, OpenWorldHint: &no}
 	if writes {
 		ann.DestructiveHint = &no
+		if name == "delete_note" {
+			ann.DestructiveHint = &yes
+		}
 		ann.IdempotentHint = name != "send_note" // a note sent twice is there twice
 	}
 	out := objectOut
@@ -479,6 +482,28 @@ func addTools(srv *sdk.Server, env Env) {
 		object([]string{"text"}, arg("text", "string", nil), arg("service", "string", "whatsapp")), false, true,
 		func(ctx context.Context, in sendIn) (any, error) {
 			return sendNote(ctx, env, in.Service, in.Text), nil
+		})
+
+	type editIn struct {
+		MessageID int64  `json:"message_id"`
+		Text      string `json:"text"`
+	}
+	tool(srv, "edit_note", "Put new text in place of a note the user sent to themselves (send_note's message_id, or one "+
+		"read in their notes chat): through WhatsApp, within 15 minutes of sending. No other message can be changed.",
+		object([]string{"message_id", "text"}, arg("message_id", "integer", nil), arg("text", "string", nil)), false, true,
+		func(ctx context.Context, in editIn) (any, error) {
+			return changeNote(ctx, env, in.MessageID, "edit", in.Text), nil
+		})
+
+	type deleteIn struct {
+		MessageID int64 `json:"message_id"`
+	}
+	tool(srv, "delete_note", "Delete everywhere a note the user sent to themselves (send_note's message_id, or one read "+
+		"in their notes chat): through WhatsApp, within 2 days of sending. No other message can be deleted. "+
+		"Ask the user before using.",
+		object([]string{"message_id"}, arg("message_id", "integer", nil)), false, true,
+		func(ctx context.Context, in deleteIn) (any, error) {
+			return changeNote(ctx, env, in.MessageID, "delete", ""), nil
 		})
 
 	type renameIn struct {

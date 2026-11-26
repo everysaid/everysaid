@@ -486,7 +486,8 @@ interaction, messages and calls of a period, a day's timeline across services, s
 (`find_media`, `download_media`). The changes it can make are a person's name and note and storing
 a file in the photo library (`send_media_to_library`), each with the user's approval; inside the
 server it can also send text to the user's notes to themselves (`send_note`: WhatsApp),
-to no one else. Times are given in the user's time zone.
+to no one else, and edit or delete such a note within WhatsApp's time for it (`edit_note`,
+`delete_note`). Times are given in the user's time zone.
 
 ## 11. Platforms and installation
 

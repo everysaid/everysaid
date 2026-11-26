@@ -607,6 +607,10 @@ func (t textSender) Send(ctx context.Context, chatID, service, text string) (cor
 	return t.h.Send(ctx, chatID, SendRequest{Text: text, Service: service})
 }
 
+func (t textSender) Change(ctx context.Context, messageID int64, kind, text string) (core.M, error) {
+	return t.h.Act(ctx, messageID, MessageAction{Kind: kind, Text: text})
+}
+
 // librarian is the host's ToLibrary into the default library, as the MCP tools want it.
 type librarian struct{ h *Host }
 

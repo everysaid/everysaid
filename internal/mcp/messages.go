@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -371,7 +372,35 @@ func sendNote(ctx context.Context, env Env, service, text string) core.M {
 	if err != nil {
 		return core.M{"error": said(err)}
 	}
-	return core.M{"ok": true, "chat": chat, "service": r["service"]}
+	out := core.M{"ok": true, "chat": chat, "service": r["service"]}
+	if ms, _ := r["messages"].([]core.M); len(ms) > 0 {
+		out["message_id"] = ms[0]["id"]
+	}
+	return out
+}
+
+// changeNote edits ("edit") or deletes for everyone ("delete") a note the user sent to themselves on
+// WhatsApp, within the time WhatsApp allows for it; no other message.
+func changeNote(ctx context.Context, env Env, messageID int64, kind, text string) core.M {
+	var conv int64
+	var svc string
+	found := db.Row(env.Store.Read(), "SELECT m.conversation_id, s.name FROM message m JOIN conversation c ON c.id = m.conversation_id "+
+		"JOIN service s ON s.id = c.service_id WHERE m.id = ?", []any{messageID}, &conv, &svc)
+	chat := core.ChatOf(env.Store, core.NotesChat(env.Store))
+	switch {
+	case env.Sender == nil:
+		return core.M{"error": "changing a note works only inside the server (everysaid serve)"}
+	case !found || chat == nil || !chat.Notes || !slices.Contains(chat.Conversations, conv):
+		return core.M{"error": "not a note of the user to themselves"}
+	case svc != "whatsapp":
+		return core.M{"error": "notes change only through whatsapp"}
+	case kind == "edit" && strings.TrimSpace(text) == "":
+		return core.M{"error": "no text to put in its place (delete_note deletes it)"}
+	}
+	if _, err := env.Sender.Change(ctx, messageID, kind, strings.TrimSpace(text)); err != nil {
+		return core.M{"error": said(err)}
+	}
+	return core.M{"ok": true, "message_id": messageID}
 }
 
 // said is a failure in words the assistant reads (a user error's code is for the interface).
@@ -385,6 +414,14 @@ func said(err error) string {
 			return "the file is no longer here, only its record"
 		case "chat.no_sender":
 			return "no source at work can send there through this service now"
+		case "message.too_late":
+			return "too late: the service no longer lets this message be changed (WhatsApp: edits within 15 minutes, deletions within 2 days)"
+		case "message.cannot_edit", "message.cannot_delete":
+			return "no source at work can change messages through this service now"
+		case "message.not_own":
+			return "only the user's own messages can be changed"
+		case "message.no_key":
+			return "the service does not know this message (no id of it here)"
 		}
 	}
 	return err.Error()

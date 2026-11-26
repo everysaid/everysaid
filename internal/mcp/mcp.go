@@ -51,10 +51,12 @@ type Librarian interface {
 	ToLibrary(sha256 string, dateMs *int64) (core.M, error)
 }
 
-// Sender sends text into a chat through one service, by the sources at work: the server's host is
-// one; the stdio mode has none. The tools give it only the user's notes to themselves.
+// Sender sends text into a chat through one service, by the sources at work, and edits ("edit",
+// with the new text) or deletes for everyone ("delete") a message the user sent: the server's host
+// is one; the stdio mode has none. The tools give it only the user's notes to themselves.
 type Sender interface {
 	Send(ctx context.Context, chatID, service, text string) (core.M, error)
+	Change(ctx context.Context, messageID int64, kind, text string) (core.M, error)
 }
 
 // Env is what the tools work on: one archive, and what the server lends them.
