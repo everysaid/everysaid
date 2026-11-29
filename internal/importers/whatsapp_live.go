@@ -224,6 +224,7 @@ type WAMessage struct {
 	Lat, Lon           *float64
 	Place              string
 	Poll               string // a poll's question, options and whether several may be chosen (JSON)
+	Broadcast          bool   // received through the sender's broadcast list
 	Preview            *archive.Preview
 	File               *WAFile        // its file, where it has one
 	PreviewFile        *WAPreviewFile // where its preview's high-quality picture is, where it has one
@@ -504,7 +505,7 @@ func (m WAMessage) extras() *archive.Extras {
 	if m.ReplyTo != "" {
 		out.ReplyKey, out.ReplyText = m.ReplyTo, m.ReplyText
 	}
-	out.Forwarded, out.ForwardFrom, out.Album = m.Forwarded, m.ForwardFrom, m.Album
+	out.Forwarded, out.ForwardFrom, out.Album, out.Broadcast = m.Forwarded, m.ForwardFrom, m.Album, m.Broadcast
 	if m.Lat != nil && m.Lon != nil {
 		out.Lat, out.Lon, out.Place = m.Lat, m.Lon, m.Place
 	}

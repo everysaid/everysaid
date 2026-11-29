@@ -129,6 +129,7 @@ func TestLiveKindsRepliesPlacesAndReactions(t *testing.T) {
 	m6.Subtype, m6.MediaType = "gif", "video"
 	m7 := waMsg("M7", 7, "look", false, "")
 	m7.MediaType = "image" // what a message with no kind says: its file's
+	m7.Broadcast = true    // through the sender's broadcast list
 	waWrite(t, a, keys, &WABatch{Chats: map[string]string{waPeer: "Peer"}, Messages: []WAMessage{
 		waMsg("M1", 1, "coming tonight?", false, "text"), m2, waMsg("M3", 3, "Nikos, +30 690 000 0000", false, "contact"),
 		waMsg("M4", 4, "When?\n• Mon\n• Tue", false, "poll"), m5, m6, m7},
@@ -146,6 +147,7 @@ func TestLiveKindsRepliesPlacesAndReactions(t *testing.T) {
 	m1 := msgRow(a, "M1", "id")[0]
 	eq(t, "reply", msgRow(a, "M5", "reply_to, reply_text, forwarded"), []any{m1, nil, int64(1)}) // quoted text dropped once linked
 	eq(t, "gif", msgRow(a, "M6", "subtype, subtype_code"), []any{"gif", "whatsmeow:gif"})
+	eq(t, "broadcast", []any{msgRow(a, "M6", "broadcast")[0], msgRow(a, "M7", "broadcast")[0]}, []any{int64(0), int64(1)})
 	eq(t, "reactions", reactionsOf(a, "M1"), [][2]any{{"👍", nil}, {"❤️", int64(1)}})
 	eq(t, "the chat", a.Int("SELECT count(*) FROM conversation WHERE key = '+15551234567'"), int64(1))
 }

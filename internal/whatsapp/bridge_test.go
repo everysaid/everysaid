@@ -386,8 +386,42 @@ func TestUnreadIsRecentMessagesFromOthersBySender(t *testing.T) {
 	}
 	s.markedRead(&importers.WABatch{}, group.String(), []string{"READ"}, now)
 	got, err := sender.unread(group, now)
-	if err != nil || len(got) != 2 || strings.Join(got["a@s.whatsapp.net"], ",") != "1,3" || strings.Join(got["b@s.whatsapp.net"], ",") != "2" {
+	a, b := [2]string{group.String(), "a@s.whatsapp.net"}, [2]string{group.String(), "b@s.whatsapp.net"}
+	if err != nil || len(got) != 2 || strings.Join(got[a], ",") != "1,3" || strings.Join(got[b], ",") != "2" {
 		t.Fatalf("%v %v", got, err)
+	}
+}
+
+// A message through someone's broadcast list goes in their chat, marked as such, as WhatsApp shows
+// it; it is kept for its read receipt under the list, and found among their chat's unread.
+func TestBroadcastListMessageInSendersChat(t *testing.T) {
+	s := testStore(t)
+	list := types.NewJID("1792097241", types.BroadcastServer)
+	person := types.NewJID("393400000000", types.DefaultUserServer)
+	now := time.Now().Add(-time.Minute)
+	evt := &events.Message{Info: types.MessageInfo{MessageSource: types.MessageSource{Chat: list, Sender: person,
+		IsGroup: true}, ID: "B1", Timestamp: now}, Message: &waE2E.Message{Conversation: proto.String("to everyone")}}
+	b := &importers.WABatch{}
+	processMessage(nil, s, b, evt, "the list's name", waLog.Noop)
+	if len(b.Messages) != 1 {
+		t.Fatalf("messages %+v", b.Messages)
+	}
+	if m := b.Messages[0]; m.Chat != person.String() || !m.Broadcast || m.Text != "to everyone" {
+		t.Errorf("message %+v", m)
+	}
+	if _, ok := b.Chats[list.String()]; ok || b.Chats[person.String()] == "the list's name" {
+		t.Errorf("chats %v", b.Chats)
+	}
+	got, err := (&Sender{store: s}).unread(person, time.Now())
+	if err != nil || len(got) != 1 || strings.Join(got[[2]string{list.String(), person.String()}], ",") != "B1" {
+		t.Fatalf("unread %v %v", got, err)
+	}
+	// one of the account's own, sent through its list, stays there
+	evt.Info.IsFromMe, evt.Info.ID = true, "B2"
+	b = &importers.WABatch{}
+	processMessage(nil, s, b, evt, "", waLog.Noop)
+	if len(b.Messages) != 1 || b.Messages[0].Chat != list.String() || b.Messages[0].Broadcast {
+		t.Errorf("own %+v", b.Messages)
 	}
 }
 

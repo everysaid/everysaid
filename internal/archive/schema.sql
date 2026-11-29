@@ -140,7 +140,8 @@ CREATE TABLE IF NOT EXISTS message (
     sender_lat REAL, sender_lon REAL,   -- where the sender was when sending (older Viber)
     forward_from TEXT,                  -- who a forwarded message first came from, as the service names them
     album TEXT,                         -- the service's key of the group of files sent together
-    pinned INTEGER                      -- pinned until (Unix milliseconds), -1 for ever; NULL: not pinned
+    pinned INTEGER,                     -- pinned until (Unix milliseconds), -1 for ever; NULL: not pinned
+    broadcast INTEGER NOT NULL DEFAULT 0    -- received through the sender's broadcast list, not sent to the user alone
 );
 CREATE UNIQUE INDEX IF NOT EXISTS message_key ON message (service_id, key, ifnull(key_scope, 0))
     WHERE key IS NOT NULL;

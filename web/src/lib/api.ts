@@ -319,6 +319,7 @@ export interface MessageItem {
   deleted: boolean;
   forwarded: boolean;
   forward_from?: string | null; // who it first came from, as the service names them
+  broadcast?: boolean;          // through the sender's broadcast list, not to the user alone
   album?: string | null;        // the service's key of the files sent together
   pinned?: boolean;             // pinned in its chat now
   starred: boolean;

@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Check, CheckCheck, Clock, Copy, CornerUpLeft, EllipsisVertical, FileText, Forward, ImageOff, Link2, Loader2, MapPin, Mic, Pencil, Phone, Pin, PhoneIncoming, PhoneMissed, PhoneOutgoing, Play, Plus, Trash2, TriangleAlert, Video } from "lucide-react";
+import { Check, CheckCheck, Clock, Copy, CornerUpLeft, EllipsisVertical, FileText, Forward, ImageOff, Link2, Loader2, MapPin, Megaphone, Mic, Pencil, Phone, Pin, PhoneIncoming, PhoneMissed, PhoneOutgoing, Play, Plus, Trash2, TriangleAlert, Video } from "lucide-react";
 import { api, thumbUrl, type Attachment, type LinkPreview, type Local, type CallItem, type Mention, type MessageItem, type Receipts } from "@/lib/api";
 import { bytes, duration, time } from "@/lib/format";
 import { service } from "@/lib/services";
@@ -609,6 +609,9 @@ export const Bubble = memo(function Bubble({ m, group, first, last, above, below
           ) : <>
           {m.forwarded && (
             <div className="mb-1 flex items-center gap-1 text-xs opacity-70"><Forward className="size-3" />{m.forward_from ? t("chat.forwardedFrom", { name: m.forward_from }) : t("chat.forwarded")}</div>
+          )}
+          {m.broadcast && (
+            <div className="mb-1 flex items-center gap-1 text-xs opacity-70"><Megaphone className="size-3" />{t("chat.broadcast")}</div>
           )}
           {["story_reply", "story_reaction", "story", "unsupported"].includes(m.notice?.code ?? "") && (
             <div className="mb-1 text-xs opacity-70">{noticeLines(m.notice!, t)[0]}</div>

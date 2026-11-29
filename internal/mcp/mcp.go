@@ -276,7 +276,7 @@ func slim(item core.M) core.M {
 	if truthy(item["text"]) {
 		out["text"] = item["text"]
 	}
-	for _, k := range []string{"subtype", "notice", "edited", "deleted", "forwarded"} {
+	for _, k := range []string{"subtype", "notice", "edited", "deleted", "forwarded", "broadcast"} {
 		if truthy(item[k]) {
 			out[k] = item[k]
 		}

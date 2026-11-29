@@ -42,6 +42,7 @@ type StoredMessage struct {
 	Place                                string
 	Poll                                 string // a poll's question, options, multiple (JSON)
 	Preview                              LinkPreview
+	Via                                  string // the sender's broadcast list it came through ("" for none)
 }
 
 // LinkPreview is a link's preview as the sender's app made it: the small picture the message
@@ -381,7 +382,7 @@ func (m StoredMessage) wa() importers.WAMessage {
 	out := importers.WAMessage{Chat: m.ChatJID, ID: m.ID, Sender: m.Sender, FromMe: m.IsFromMe, At: m.Timestamp.UnixMilli(),
 		Kind: m.Kind, Subtype: m.Subtype, Text: m.Content, MediaType: m.MediaType, ReplyTo: m.ReplyTo, ReplyText: m.ReplyText,
 		Mentions: m.Mentions, Forwarded: m.Forwarded, ForwardFrom: m.ForwardFrom, Album: m.Album, Lat: m.Lat, Lon: m.Lon,
-		Place: m.Place, Poll: m.Poll}
+		Place: m.Place, Poll: m.Poll, Broadcast: m.Via != ""}
 	if p := m.Preview; p.Title != "" || p.Description != "" || len(p.Thumb) > 0 {
 		out.Preview = &archive.Preview{URL: p.URL, Title: p.Title, Description: p.Description, Image: p.Thumb}
 	}
@@ -398,11 +399,16 @@ func (m StoredMessage) wa() importers.WAMessage {
 }
 
 // remember keeps where a message is and who wrote it, for a week (whatsapp_recent): what the
-// bridge answers, edits, deletes or marks read is found there.
+// bridge answers, edits, deletes or marks read is found there. One through a broadcast list is kept
+// under the list, where its read receipt goes.
 func (store *Store) remember(m StoredMessage) {
+	chat := m.ChatJID
+	if m.Via != "" {
+		chat = m.Via
+	}
 	store.exec(`INSERT INTO whatsapp_recent (store, chat_jid, id, sender, from_me, at) VALUES (?, ?, ?, ?, ?, ?)
 		ON CONFLICT (store, chat_jid, id) DO UPDATE SET sender = excluded.sender, from_me = excluded.from_me, at = excluded.at`,
-		store.key, m.ChatJID, m.ID, nullable(m.Sender), m.IsFromMe, m.Timestamp.UnixMilli())
+		store.key, chat, m.ID, nullable(m.Sender), m.IsFromMe, m.Timestamp.UnixMilli())
 }
 
 // processMessage adds to the batch a message, or what it does to an earlier one (an edit, a
@@ -435,6 +441,15 @@ func processMessage(client *whatsmeow.Client, store *Store, b *importers.WABatch
 		if msg == nil {
 			return
 		}
+	}
+	// one through someone's broadcast list goes in their chat, as WhatsApp shows it, marked as such;
+	// its read receipt goes to the list (whatsapp_recent keeps it under the list's jid)
+	via := ""
+	if info := evt.Info; info.Chat.IsBroadcastList() && !info.IsFromMe {
+		via, name = info.Chat.String(), ""
+		e := *evt
+		e.Info.Chat = info.Sender.ToNonAD()
+		evt = &e
 	}
 	chatJID := evt.Info.Chat.String()
 	sender := evt.Info.Sender.ToNonAD().String()
@@ -522,7 +537,8 @@ func processMessage(client *whatsmeow.Client, store *Store, b *importers.WABatch
 		return
 	}
 
-	m := StoredMessage{ID: evt.Info.ID, ChatJID: chatJID, Sender: sender, Timestamp: evt.Info.Timestamp, IsFromMe: evt.Info.IsFromMe}
+	m := StoredMessage{ID: evt.Info.ID, ChatJID: chatJID, Sender: sender, Timestamp: evt.Info.Timestamp, IsFromMe: evt.Info.IsFromMe,
+		Via: via}
 	if !describe(&m, msg, evt) {
 		// a message there is, of a kind not kept (a payment, a product, a sticker pack, one the phone
 		// keeps from linked devices): said as such, not lost without a trace

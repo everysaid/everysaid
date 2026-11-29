@@ -168,29 +168,37 @@ func (s *Sender) toMark(recipient string, until time.Time) ([]readBatch, error) 
 		if err != nil {
 			return nil, err
 		}
-		for sender, ids := range bySender {
+		for k, ids := range bySender {
+			in, sender := chat, k[1]
+			if k[0] != chat.String() { // through the sender's broadcast list: the receipt goes there
+				if in, err = types.ParseJID(k[0]); err != nil {
+					continue
+				}
+			}
 			var from types.JID // a person's chat: no sender
-			if chat.Server == types.GroupServer {
+			if in.Server == types.GroupServer || in.Server == types.BroadcastServer {
 				if from, err = types.ParseJID(sender); err != nil {
 					continue
 				}
 			}
-			out = append(out, readBatch{chat, from, ids})
+			out = append(out, readBatch{in, from, ids})
 		}
 	}
 	return out, nil
 }
 
-// unread is the chat's messages from others not read yet, up to a time and readBack old, by sender.
-func (s *Sender) unread(chat types.JID, until time.Time) (out map[string][]string, err error) {
+// unread is the chat's messages from others not read yet, up to a time and readBack old, by where
+// they are kept (the chat, or the broadcast list of the person it is with) and sender.
+func (s *Sender) unread(chat types.JID, until time.Time) (out map[[2]string][]string, err error) {
 	defer db.Recover(&err)
-	out = map[string][]string{}
-	db.Each(s.store.db, `SELECT id, coalesce(sender, '') FROM whatsapp_recent WHERE store = ? AND chat_jid = ? AND NOT from_me
-		AND read_at IS NULL AND at <= ? AND at > ? ORDER BY at`,
+	out = map[[2]string][]string{}
+	db.Each(s.store.db, `SELECT chat_jid, id, coalesce(sender, '') FROM whatsapp_recent WHERE store = ?1
+		AND (chat_jid = ?2 OR (chat_jid LIKE '%@broadcast' AND sender = ?2)) AND NOT from_me
+		AND read_at IS NULL AND at <= ?3 AND at > ?4 ORDER BY at`,
 		[]any{s.store.key, chat.String(), until.UnixMilli(), time.Now().Add(-readBack).UnixMilli()}, func(scan func(...any)) {
-			var id, sender string
-			scan(&id, &sender)
-			out[sender] = append(out[sender], id)
+			var in, id, sender string
+			scan(&in, &id, &sender)
+			out[[2]string{in, sender}] = append(out[[2]string{in, sender}], id)
 		})
 	return out, nil
 }
